@@ -17,7 +17,7 @@ pub trait Blend: Copy + PartialEq + Send + Sync + 'static {
 }
 
 // how the speed changes between the start and the target
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub enum Easing {
     // the same speed the whole way
     Linear,
@@ -28,6 +28,16 @@ pub enum Easing {
 
     // starts slow, speeds up in the middle and slows down again
     InOut,
+
+    // physics-based spring animation
+    Spring {
+        /// Stiffness of the spring (higher = faster, more oscillations)
+        stiffness: f32,
+        /// Damping ratio (1 = critically damped, <1 = underdamped/oscillates, >1 = overdamped)
+        damping: f32,
+        /// Mass of the object (default 1.0)
+        mass: f32,
+    },
 }
 
 impl<T: Blend> Animation<T> {
@@ -53,6 +63,21 @@ impl<T: Blend> Animation<T> {
         self.easing = easing;
 
         self
+    }
+
+    /// Creates a spring animation with the given parameters.
+    /// 
+    /// - `stiffness`: Spring stiffness (higher = faster, more oscillations). Typical range: 50-500.
+    /// - `damping`: Damping ratio (1 = critically damped, <1 = underdamped/oscillates, >1 = overdamped). Typical: 10-20.
+    /// - `mass`: Mass of the object (default 1.0).
+    /// 
+    /// The animation will use the current value as the starting point.
+    pub fn spring(&mut self, stiffness: f32, damping: f32, mass: f32) {
+        self.easing = Easing::Spring {
+            stiffness,
+            damping,
+            mass,
+        };
     }
 
     // a change halfway through starts from where it is now, so it never jumps
@@ -118,6 +143,9 @@ impl Easing {
             Easing::Linear => progress,
             Easing::Out => Self::out(progress),
             Easing::InOut => Self::in_out(progress),
+            Easing::Spring { stiffness, damping, mass } => {
+                Self::spring(progress, stiffness, damping, mass)
+            }
         }
     }
 
@@ -135,6 +163,36 @@ impl Easing {
         let remaining = 2.0 - 2.0 * progress;
 
         1.0 - remaining * remaining * remaining / 2.0
+    }
+
+    /// Spring easing using analytical solution for damped harmonic oscillator
+    /// Returns a value from 0 to 1 (can slightly exceed 1 during oscillations)
+    fn spring(progress: f32, stiffness: f32, damping: f32, mass: f32) -> f32 {
+        // Spring simulation parameters
+        let omega0 = (stiffness / mass).sqrt(); // natural frequency
+        let zeta = damping / (2.0 * (stiffness * mass).sqrt()); // damping ratio
+        
+        // Time in seconds based on progress (assuming 1 second duration for spring)
+        // The actual duration is handled by Animation::progress()
+        let t = progress;
+        
+        if zeta < 1.0 {
+            // Underdamped - oscillates
+            let omega_d = omega0 * (1.0 - zeta * zeta).sqrt();
+            let envelope = (-zeta * omega0 * t).exp();
+            let oscillation = (omega_d * t).cos() + (zeta * omega0 / omega_d) * (omega_d * t).sin();
+            1.0 - envelope * oscillation
+        } else if zeta == 1.0 {
+            // Critically damped
+            1.0 - (1.0 + omega0 * t) * (-omega0 * t).exp()
+        } else {
+            // Overdamped
+            let s1 = -omega0 * (zeta - (zeta * zeta - 1.0).sqrt());
+            let s2 = -omega0 * (zeta + (zeta * zeta - 1.0).sqrt());
+            let c1 = s2 / (s2 - s1);
+            let c2 = -s1 / (s2 - s1);
+            1.0 - (c1 * (s1 * t).exp() + c2 * (s2 * t).exp())
+        }
     }
 }
 

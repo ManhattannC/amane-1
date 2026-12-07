@@ -80,6 +80,37 @@ Animation::new(0.0)
 | `Out` | starts fast, slows down as it arrives. This is the default, and feels right for most UI. |
 | `InOut` | starts slow, speeds up, slows down again. Good for big movements. |
 | `Linear` | the same speed the whole way |
+| `Spring` | physics-based spring animation with stiffness, damping, and mass |
+
+### Spring animation
+
+```rust,ignore
+Animation::new(0.0)
+    .duration(Duration::from_millis(500))
+    .spring(200.0, 15.0, 1.0)  // stiffness, damping, mass
+```
+
+Spring animations use a damped harmonic oscillator model:
+
+- **stiffness**: How strong the spring is (higher = faster, more oscillations). Typical range: 50-500.
+- **damping**: Damping ratio. 1 = critically damped (fastest without overshoot), <1 = underdamped (oscillates), >1 = overdamped (slow return). Typical: 10-20.
+- **mass**: Mass of the object (default 1.0).
+
+The `duration` parameter sets the time scale for the spring simulation. For spring animations, the easing doesn't follow a fixed curve like other easings—it computes the position analytically based on the physics parameters.
+
+Example with a spring that overshoots slightly (underdamped):
+
+```rust,ignore
+// Overshoots and settles
+Animation::new(0.0)
+    .duration(Duration::from_millis(400))
+    .spring(180.0, 8.0, 1.0)
+
+// Critically damped - no overshoot, fast return
+Animation::new(0.0)
+    .duration(Duration::from_millis(300))
+    .spring(200.0, 20.0, 1.0)
+```
 
 ## Changing direction halfway
 
